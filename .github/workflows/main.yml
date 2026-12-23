@@ -24,10 +24,10 @@ jobs:
 
       - name: Setup Official Google AOSP Clang (r563880)
         run: |
-          echo "Baixando toolchain oficial do Google (clang-r563880) na VM..."
+          set -euo pipefail
           rm -rf "$HOME/aosp-clang"
           git clone --depth=1 --filter=blob:none --sparse https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 "$HOME/aosp-clang"
-          git -C "$HOME/aosp-clang" sparse-checkout set clang-r563880
+          git -C "$HOME/aosp-clang" sparse-checkout set --cone clang-r563880
           test -x "$HOME/aosp-clang/clang-r563880/bin/clang"
           echo "$HOME/aosp-clang/clang-r563880/bin" >> "$GITHUB_PATH"
 
@@ -45,7 +45,33 @@ jobs:
           LLVM_IAS: 1
           KCFLAGS: "-O2"
         run: |
+          set -euo pipefail
           export PATH="$HOME/aosp-clang/clang-r563880/bin:$PATH"
-          # Ajuste o defconfig abaixo para o do caprip (ex.: vendor/bengal-qgki_defconfig ou caprip_defconfig)
-          make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 <DEFCONFIG_DO_CAPRIP>
-          make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1
+
+          for f in \
+            arch/arm64/configs/vendor/bengal-perf_defconfig \
+            arch/arm64/configs/vendor/ext_config/moto-bengal.config \
+            arch/arm64/configs/vendor/ext_config/caprip-default.config \
+            arch/arm64/configs/vendor/debugfs.config; do
+            test -f "$f" || { echo "Missing config fragment: $f"; exit 1; }
+          done
+
+          mkdir -p out
+          cat \
+            arch/arm64/configs/vendor/bengal-perf_defconfig \
+            arch/arm64/configs/vendor/ext_config/moto-bengal.config \
+            arch/arm64/configs/vendor/ext_config/caprip-default.config \
+            arch/arm64/configs/vendor/debugfs.config > out/.config
+
+          make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 olddefconfig
+          make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 modules
+
+      - name: Upload Built Modules
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: caprip-kernel-modules-r563880
+          path: |
+            out/**/*.ko
+            out/.config
+          if-no-files-found: warn
