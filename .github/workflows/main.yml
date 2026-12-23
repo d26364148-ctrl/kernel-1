@@ -1,0 +1,51 @@
+name: Build LTO/CFI Kernel Module (Official Google AOSP Clang r563880)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'test_module/**'
+      - '.github/workflows/main.yml'
+
+jobs:
+  build-module:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Kernel Source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libelf-dev libssl-dev python3 lld
+
+      - name: Setup Official Google AOSP Clang (r563880)
+        run: |
+          echo "Baixando toolchain oficial do Google (clang-r563880) na VM..."
+          rm -rf "$HOME/aosp-clang"
+          git clone --depth=1 --filter=blob:none --sparse https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 "$HOME/aosp-clang"
+          git -C "$HOME/aosp-clang" sparse-checkout set clang-r563880
+          test -x "$HOME/aosp-clang/clang-r563880/bin/clang"
+          echo "$HOME/aosp-clang/clang-r563880/bin" >> "$GITHUB_PATH"
+
+      - name: Verify Official Clang Version
+        run: |
+          export PATH="$HOME/aosp-clang/clang-r563880/bin:$PATH"
+          clang --version
+          ld.lld --version
+
+      - name: Build Kernel & Modules (caprip)
+        env:
+          ARCH: arm64
+          SUBARCH: arm64
+          LLVM: 1
+          LLVM_IAS: 1
+          KCFLAGS: "-O2"
+        run: |
+          export PATH="$HOME/aosp-clang/clang-r563880/bin:$PATH"
+          # Ajuste o defconfig abaixo para o do caprip (ex.: vendor/bengal-qgki_defconfig ou caprip_defconfig)
+          make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 <DEFCONFIG_DO_CAPRIP>
+          make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1
