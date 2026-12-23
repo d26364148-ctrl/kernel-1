@@ -25,15 +25,42 @@ jobs:
       - name: Setup Official Google AOSP Clang (r563880)
         run: |
           set -euo pipefail
+          CLANG_VER="clang-r563880"
+          echo "Baixando toolchain oficial do Google (${CLANG_VER}) na VM..."
           rm -rf "$HOME/aosp-clang"
-          git clone --depth=1 --filter=blob:none --sparse https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 "$HOME/aosp-clang"
-          git -C "$HOME/aosp-clang" sparse-checkout set --cone clang-r563880
-          test -x "$HOME/aosp-clang/clang-r563880/bin/clang"
-          echo "$HOME/aosp-clang/clang-r563880/bin" >> "$GITHUB_PATH"
+
+          cloned=0
+          for attempt in 1 2 3; do
+            if GIT_TERMINAL_PROMPT=0 git clone --depth=1 --filter=blob:none --sparse \
+                 https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 "$HOME/aosp-clang"; then
+              cloned=1
+              break
+            fi
+            echo "Tentativa $attempt de clone falhou; aguardando..."
+            rm -rf "$HOME/aosp-clang"
+            sleep 5
+          done
+
+          if [ "$cloned" -eq 0 ]; then
+            echo "Falha no clone parcial; tentando clone raso direto..."
+            GIT_TERMINAL_PROMPT=0 git clone --depth=1 \
+              https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 "$HOME/aosp-clang"
+          fi
+
+          git -C "$HOME/aosp-clang" sparse-checkout set --cone "$CLANG_VER" || true
+
+          if [ ! -x "$HOME/aosp-clang/${CLANG_VER}/bin/clang" ]; then
+            echo "Diretório ${CLANG_VER} não encontrado. Diretórios clang-* disponíveis:"
+            ls -d "$HOME/aosp-clang"/clang-* 2>/dev/null || true
+            exit 1
+          fi
+
+          echo "$HOME/aosp-clang/${CLANG_VER}/bin" >> "$GITHUB_PATH"
 
       - name: Verify Official Clang Version
         run: |
           export PATH="$HOME/aosp-clang/clang-r563880/bin:$PATH"
+          which clang
           clang --version
           ld.lld --version
 
